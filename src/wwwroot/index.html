@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>머신비전 합성 데이터 생성기 · WASM Lab</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./lab.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preload" id="webassembly">
+  <script type="importmap"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-lab="vision">
+  <header id="topbar">
+    <div class="bar-content">
+      <a class="brand" href="https://christian289-playground.github.io/dotnetwasm-toy/" aria-label="WASM Lab 홈"><img src="./icon.svg" width="32" height="32" alt="">WASM Lab</a>
+      <a class="source" href="https://github.com/christian289-playground/dotnetwasm-vision" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><h1>머신비전 합성 데이터 생성기</h1><p>부품의 결함과 조명을 바꿔 정답이 있는 검사 이미지를 만드세요.</p></div>
+      <span id="status" role="status">불러오는 중…</span>
+    </div>
+
+    <div class="bench">
+      <section class="panel stage" aria-label="촬영 장면">
+        <canvas id="stage" tabindex="0" aria-label="촬영 장면 입체 보기. 방향키로 돌리고 더하기와 빼기 키로 확대합니다."></canvas>
+        <div class="stage-tools">
+          <button type="button" id="look">카메라 시점</button>
+          <button type="button" id="home">시점 초기화</button>
+        </div>
+        <p class="stage-help">끌어서 회전 · 휠이나 두 손가락으로 확대</p>
+      </section>
+
+      <section class="panel shot" aria-label="검사 이미지">
+        <div class="shot-head">
+          <div class="tabs" role="radiogroup" aria-label="보기">
+            <label><input type="radio" name="view" value="truth" checked><span>정답</span></label>
+            <label><input type="radio" name="view" value="rgb"><span>RGB</span></label>
+            <label><input type="radio" name="view" value="depth"><span>깊이</span></label>
+            <label><input type="radio" name="view" value="mask"><span>마스크</span></label>
+          </div>
+          <div class="stepper">
+            <button type="button" id="previous" aria-label="이전 프레임">‹</button>
+            <span><b id="frame-number">프레임 1</b><small id="frame-split"></small></span>
+            <button type="button" id="next" aria-label="다음 프레임">›</button>
+          </div>
+        </div>
+        <canvas id="image" width="640" height="480" role="img" aria-label="현재 프레임의 검사 이미지와 정답"></canvas>
+        <p id="rejected" class="bad" hidden></p>
+        <dl class="now">
+          <div><dt>거리</dt><dd id="now-distance"></dd></div>
+          <div><dt>기울기</dt><dd id="now-tilt"></dd></div>
+          <div><dt>화소 크기</dt><dd id="now-scale"></dd></div>
+          <div><dt>조명</dt><dd id="now-light"></dd></div>
+          <div><dt>색온도</dt><dd id="now-kelvin"></dd></div>
+          <div><dt>잡음</dt><dd id="now-noise"></dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <div class="controls">
+      <section class="panel card">
+        <h2>부품과 결함</h2>
+        <fieldset disabled>
+          <div class="families">
+            <label><input type="checkbox" name="family" value="0" checked>장착 플레이트</label>
+            <label><input type="checkbox" name="family" value="1" checked>허브 플랜지</label>
+            <label><input type="checkbox" name="family" value="2" checked>L 브래킷</label>
+          </div>
+          <div id="subject"></div>
+        </fieldset>
+      </section>
+      <section class="panel card">
+        <h2>카메라와 조명</h2>
+        <fieldset disabled><div id="optics"></div></fieldset>
+        <p class="hint">프레임마다 범위 안에서 값을 뽑습니다.</p>
+      </section>
+      <section class="panel card">
+        <h2>현재 프레임 정답 <span id="label-count" class="mono"></span></h2>
+        <ul id="labels"></ul>
+        <p class="hint">공구에 가린 부분을 뺀 픽셀로 상자와 면적을 계산합니다. 붉은 점선은 결함 부위입니다.</p>
+      </section>
+      <section class="panel card batch">
+        <h2>데이터셋 만들기</h2>
+        <fieldset disabled class="fields">
+          <label>수량<input type="number" id="count" min="1" max="100" value="24" inputmode="numeric"></label>
+          <label>시드<span class="seed"><input type="number" id="seed" min="0" max="4294967295" value="2026" inputmode="numeric"><button type="button" id="dice">새로 뽑기</button></span></label>
+          <label>해상도<select id="size"><option value="640x480">640 × 480</option><option value="800x600">800 × 600</option><option value="512x384">512 × 384</option></select></label>
+          <label>형식<select id="format"><option value="yolo">YOLO 상자</option><option value="coco">COCO 상자·분할</option></select></label>
+        </fieldset>
+        <div class="toolbar">
+          <button type="button" id="run" class="primary" disabled>배치 촬영</button>
+          <button type="button" id="cancel" hidden>취소</button>
+          <fieldset disabled><button type="button" id="reset">설정 초기화</button></fieldset>
+          <progress id="progress" max="1" value="0" aria-label="배치 진행률" hidden></progress>
+        </div>
+        <p id="message" role="status"></p>
+      </section>
+    </div>
+
+    <section id="result" class="panel card" hidden>
+      <div class="result-head">
+        <div><h2>검사를 마친 데이터셋</h2><p id="checks" class="muted"></p></div>
+        <a id="download" class="button primary"></a>
+      </div>
+      <dl id="tally"></dl>
+    </section>
+    <div id="sheet" aria-label="촬영한 프레임"></div>
+
+    <details class="panel card">
+      <summary>파일 구성과 한계</summary>
+      <p>ZIP에는 RGB(8비트), 깊이(16비트, mm), 부품 마스크(색인 PNG), 라벨, 카메라 내부값과 프레임별 조건을 담은 manifest.json, 형식 설명, 출처 표시가 들어 있습니다. 약 20%는 검증용으로 나뉩니다.</p>
+      <p>같은 설정과 시드는 같은 배치와 정답을 만듭니다. 픽셀까지 같은 결과는 같은 기기와 브라우저에서만 보장됩니다.</p>
+      <p>재질과 광학은 단순화했으므로 학습한 모델은 실제 사진으로 따로 검증해야 합니다. 모든 계산은 브라우저 안에서 끝나며 이미지를 전송하지 않습니다.</p>
+    </details>
+  </main>
+  <footer class="credits">
+    <span id="runtime"></span>
+    <span>모델: <a href="https://huggingface.co/datasets/nvidia/simready-assets">NVIDIA SimReady</a> · <a href="https://huggingface.co/datasets/codepawl/simready-glb">codepawl GLB 변환본</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · <a href="./credits.txt">모형 출처</a> · <a href="./licenses.txt">소프트웨어 라이선스</a></span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "dotnetwasm-vision",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/serve.mjs",
+    "test": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "sculta-3d": "0.6.0",
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.56.1"
+  }
+}
