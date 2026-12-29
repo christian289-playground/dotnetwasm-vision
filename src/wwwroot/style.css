@@ -1,4 +1,6 @@
 .bar-content, .brand, .source { display: flex; align-items: center; }
+#topbar nav { display: flex; gap: clamp(12px, 3vw, 26px); }
+#topbar nav a { white-space: nowrap; }
 main, .bar-content, .credits { width: min(calc(100% - 48px), 1400px); }
 #topbar, #topbar .bar-content, #topbar .brand, #topbar .source { min-height: 56px; }
 main { padding: 22px 0 48px; }
@@ -100,7 +102,25 @@ progress::-moz-progress-bar { background: var(--accent); }
 summary { cursor: pointer; font-weight: 600; }
 details p { color: var(--muted); font-size: 14px; margin-top: 10px; max-width: 80ch; }
 
+#notes { margin-top: 16px; padding: 28px; font-size: 15px; color: #c6cad9; }
+#notes h2 { font-size: 22px; color: var(--text); }
+#notes h3 { margin: 32px 0 12px; color: var(--text); }
+#notes h4 { margin: 0 0 4px; font-size: 15px; color: var(--text); }
+#notes p { max-width: 80ch; }
+#notes .lead { margin-top: 8px; font-size: 16px; max-width: 98ch; }
+#notes:target { scroll-margin-top: 16px; }
+#notes b, #notes dt { color: var(--text); font-weight: 650; }
+.roles, .decisions, .flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; }
+.flow { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.flow li { counter-increment: step; border-top: 2px solid var(--accent); padding-top: 10px; }
+.flow b::before { content: counter(step) '. '; color: var(--accent); }
+.flow span { display: block; }
+.fixes, .sources { display: grid; gap: 10px; }
+.fixes div, .sources div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 28px; }
+.sources a { text-decoration: underline; text-underline-offset: 3px; }
+
 @media (max-width: 1000px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bench, .controls { grid-template-columns: minmax(0, 1fr); }
   .stage { min-height: min(62vh, 520px); }
 }
@@ -113,6 +133,8 @@ details p { color: var(--muted); font-size: 14px; margin-top: 10px; max-width: 8
   .tabs label { flex: 1; text-align: center; }
   .stepper { width: 100%; justify-content: space-between; }
   .card { padding: 16px; }
+  #notes { padding: 20px 16px; }
+  .roles, .decisions, .flow, .fixes div, .sources div { grid-template-columns: minmax(0, 1fr); }
   .fields > label { flex: 1 1 40%; }
   .fields > label:nth-child(2) { flex-basis: 100%; }
   #count, .seed input, .fields select { width: 100%; }
