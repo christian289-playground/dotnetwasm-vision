@@ -1,25 +1,3 @@
-using System.Runtime.InteropServices.JavaScript;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
-/// <summary>User ranges. Lengths are millimetres here and metres in the plan.</summary>
-public sealed record Settings(
-    uint Seed, int[] Families, int[] Parts, double DefectRate, double[] SizeError, double[] ChipSize, double Occlusion,
-    double[] Distance, double[] Tilt, double[] Light, double[] Kelvin, double[] Noise, CameraPose? FixedCamera = null);
-
-/// <summary>Amount is percent for a size error and millimetres for a broken edge.</summary>
-public sealed record PartPose(int Family, int Kind, int Variant, int Amount, int Finish, double X, double Z, double Yaw);
-public sealed record PropPose(string Model, double X, double Z, double Yaw, double Pitch);
-public sealed record CameraPose(double[] Position, double[] Right, double[] Up, double[] Back, double FovY, double Distance, double Tilt);
-public sealed record Lighting(double[] Position, double[] Color, double Intensity, double Ambient, double Kelvin);
-public sealed record Shot(int Index, int Attempt, string Split, PartPose[] Parts, PropPose[] Props, CameraPose Camera, Lighting Light, double Noise);
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(Settings))]
-[JsonSerializable(typeof(Shot))]
-[JsonSerializable(typeof(Truth))]
-internal sealed partial class Json : JsonSerializerContext;
-
 /// <summary>SplitMix64: a fixed sequence on every runtime, unlike the unspecified System.Random.</summary>
 public struct Rng(ulong state)
 {
@@ -46,7 +24,7 @@ public struct Rng(ulong state)
     public int Whole(double[] range) => (int)range[0] + Int((int)range[1] - (int)range[0] + 1);
 }
 
-public static partial class Vision
+internal static class Planner
 {
     // Bounding radius and top height of each family, and the highest point near its centre (metres).
     static readonly double[] Radius = [.062, .043, .047];
@@ -55,10 +33,8 @@ public static partial class Vision
     static readonly double[] BossTop = [0, .021, 0];
     const double ToolLength = .15, FovY = 35;
 
-    [JSExport]
-    public static string Plan(string optionsJson, int index, int attempt)
+    public static Shot Create(Settings o, int index, int attempt)
     {
-        var o = JsonSerializer.Deserialize(optionsJson, Json.Default.Settings)!;
         Check(o);
         var rng = Rng.For(o.Seed, index, attempt, 1);
         var parts = PlaceParts(o, ref rng);
@@ -73,7 +49,7 @@ public static partial class Vision
             Blackbody(kelvin), rng.Range(o.Light), rng.Range(.75, 1.15), kelvin);
         // The split depends on the frame alone, so more frames never move an existing one.
         var split = Rng.For(o.Seed, index, 0, 7).Unit() < .2 ? "val" : "train";
-        return JsonSerializer.Serialize(new Shot(index, attempt, split, parts, props, camera, light, rng.Range(o.Noise)), Json.Default.Shot);
+        return new Shot(index, attempt, split, parts, props, camera, light, rng.Range(o.Noise));
     }
 
     static void Check(Settings o)

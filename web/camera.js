@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { positionText } from './pose.js';
 
 // The operator can move independently of the sensor, including during a batch.
 export function createView(canvas, sensor, redraw) {
@@ -46,7 +47,7 @@ export function createView(canvas, sensor, redraw) {
     }
     eye.copy(view.position);
     facing.copy(view.quaternion);
-    coordinates.textContent = `X ${Math.round(eye.x * 1000)}  Y ${Math.round(eye.y * 1000)}  Z ${Math.round(eye.z * 1000)} mm`;
+    coordinates.textContent = positionText(eye);
     angle.textContent = `${tilt().toFixed(1)}°`;
     redraw();
   });

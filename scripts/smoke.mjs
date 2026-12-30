@@ -134,6 +134,15 @@ await verify(async (page, checkPage) => {
   await page.click('#look');
   assert.equal(await coordinates(), sensorPosition, '렌즈를 돌리다가 촬영 위치가 바뀌었습니다.');
   assert.equal(await page.textContent('#view-tilt'), finalTilt);
+
+  // Move the actual sensor, not the observer. The next batch must contain the new origin.
+  const lensPosition = async () => (await page.textContent('#lens-position')).match(/-?\d+/g).map(Number);
+  const [x, y, z] = await lensPosition();
+  await image.press('Shift+e');
+  await page.waitForSelector('#use-view:enabled');
+  const moved = await lensPosition();
+  assert.ok(moved[1] > y && moved[0] === x && moved[2] === z);
+  assert.equal(await coordinates(), sensorPosition, '촬영 카메라 이동이 관찰자까지 옮겼습니다.');
   const manual = await pixels();
   const distance = await page.textContent('#now-distance');
   await page.click('#home');
@@ -147,7 +156,7 @@ await verify(async (page, checkPage) => {
     assert.deepEqual(frame.camera, locked.settings.fixedCamera);
     assert.equal(`${Math.round(frame.camera.distance * 1000)}mm`, distance);
     assert.equal(`${frame.camera.tilt.toFixed(1)}°`, finalTilt);
-    assert.deepEqual(frame.camera.position.map(x => Math.round(x * 1000)), sensorPosition.match(/-?\d+/g).map(Number));
+    assert.deepEqual(frame.camera.position.map(x => Math.round(x * 1000)), moved);
   }
   const captured = png(fixed.files[`images/${locked.frames[0].split}/000001.png`]);
   let hash = 0;
@@ -178,11 +187,46 @@ await verify(async (page, checkPage) => {
   await page.waitForSelector('#use-view:enabled');
   assert.ok(await page.locator('#labels li').count() > 0);
   assert.ok(Number(await page.inputValue('#lens-pitch')) < 0);
-  await page.click('#look');
-  assert.equal(await coordinates(), autoEye, '표면 조준 시 렌즈의 원점이 이동했습니다.');
+  const targeting = () => page.getAttribute('#pick-target', 'aria-pressed');
+  const bearing = () => page.inputValue('#lens-yaw');
+  const firstBearing = await bearing();
+  const observer = await coordinates();
+  assert.equal(await targeting(), 'true');
+  await stage.click({ position: { x: bench.width * .4, y: bench.height * .6 } });
+  await page.waitForSelector('#use-view:enabled');
+  assert.notEqual(await bearing(), firstBearing, '두 번째 클릭으로 조준 지점이 바뀌지 않았습니다.');
+  assert.equal(await targeting(), 'true');
+  assert.equal(await coordinates(), observer);
+  assert.deepEqual(await lensPosition(), autoEye.match(/-?\d+/g).map(Number));
+
+  // A pick is a direction change, not an instruction to keep following a point.
+  const picked = await bearing();
+  const prior = await lensPosition();
+  await page.locator('#camera-x').fill(String(prior[0] + 50));
+  await page.locator('#camera-x').press('Tab');
+  await page.waitForSelector('#use-view:enabled');
+  const translated = await lensPosition();
+  assert.deepEqual(translated, [prior[0] + 50, prior[1], prior[2]]);
+  assert.equal(await bearing(), picked, '위치를 옮긴 뒤에도 이전 지점을 추적합니다.');
+  assert.equal(await targeting(), 'true');
+  await drag('left', 18, -10, page.locator('#camera-grip'));
+  await page.waitForSelector('#use-view:enabled');
+  assert.notDeepEqual(await lensPosition(), translated);
+  assert.equal(await coordinates(), observer);
+  assert.equal(await targeting(), 'true');
+  await stage.click({ position: { x: bench.width * .58, y: bench.height * .66 } });
+  await page.waitForSelector('#use-view:enabled');
+  assert.notEqual(await bearing(), picked);
   await page.click('#auto-view');
   await page.waitForSelector('#use-view:enabled');
   assert.equal(await page.textContent('#now-tilt'), tilt);
+  assert.equal(await targeting(), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await targeting(), 'false');
+  await page.click('#pick-target');
+  await page.click('#pick-target');
+  assert.equal(await targeting(), 'false');
+  console.log('✓ 촬영 카메라 좌표·키·드래그 이동, 추적 없는 연속 조준과 명시적 해제');
   console.log('✓ 관찰 이동·제자리 회전·렌즈 직접 회전·빈 장면·3D 조준·고정 구도 배치와 RGB 일치·자동 복귀');
 
   // A single-valued range must reach the renderer, and crossing thumbs must stay ordered.

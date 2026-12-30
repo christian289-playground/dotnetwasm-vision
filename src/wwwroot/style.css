@@ -25,6 +25,16 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 #pick-hint, #lens-live { position: absolute; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 7px;
   background: #0d1016eb; color: var(--good); font-size: 13px; text-align: center; width: max-content; max-width: 95%; pointer-events: none; }
 #pick-hint { bottom: 49px; }
+#camera-grip { position: absolute; transform: translate(-50%, -50%); min-height: 36px; width: 36px; padding: 0; border-radius: 50%;
+  color: #fff; background: #201834d9; border: 1px solid #d1bfff; box-shadow: 0 1px 8px #0008; cursor: move; touch-action: none; }
+#camera-grip:hover, #camera-grip:active { background: #6944b2; }
+#camera-motion { margin-top: 10px; }
+#camera-motion legend { padding: 0; font-size: 14px; font-weight: 650; }
+.camera-axes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin-top: 5px; }
+.camera-axes > div { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.camera-axes label { color: #d4c5ff; white-space: nowrap; }
+.camera-axes input[type=range] { width: 0; flex: 1; height: 28px; }
+#camera-motion input[type=number] { font: 13px var(--mono); text-align: right; width: 75px; padding: 4px; min-height: 32px; }
 .view-readout { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); pointer-events: none;
   display: flex; align-items: center; gap: 12px; white-space: pre; background: #0d1016d9; padding: 5px 9px; border-radius: 6px; font-size: 12px; }
 .view-readout span:first-child { color: #d0c2ff; }
@@ -167,6 +177,10 @@ details p { color: var(--muted); font-size: 14px; margin-top: 10px; max-width: 8
   .camera-actions { gap: 6px; }
   .camera-actions:has(#auto-view:not([hidden])) #capture-mode { flex-basis: 100%; }
   .camera-actions button { flex: 1 0 auto; }
+  .camera-axes { gap: 10px; }
+  .camera-axes > div { display: grid; gap: 3px; }
+  .camera-axes input[type=range], #camera-motion input[type=number] { width: 100%; }
+  #camera-grip { width: 40px; min-height: 40px; }
   #lens-position { font-size: 11px; }
   .lens-axes { flex-direction: column; gap: 2px; }
   .lens-axes label { width: 100%; }

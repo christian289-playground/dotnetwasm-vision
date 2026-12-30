@@ -12,10 +12,11 @@
 
 - src/는 .NET 프로젝트, web/는 esbuild 브라우저 모듈, src/wwwroot/는 정적 화면·모형이다. npm ci --ignore-scripts → npm run build → npm test 후 필요시 npm start 로 /dotnetwasm-vision/를 확인한다. GitHub Actions는 검사된 artifacts/site/를 Jekyll 없이 Pages에 직접 게시한다. _framework 누락 금지.
 - 자산과 WASM은 상대 경로, 대량 자료는 픽셀별 호출 대신 버퍼로 일괄 전달한다. SimReady 원저작자 NVIDIA, codepawl 변환 출처, CC BY 4.0 링크 및 변경 내역을 유지한다.
-- src/Planner.cs: 시드(SplitMix64)로 배치·카메라·조명 계획. src/Sensor.cs: 센서 잡음·톤, 깊이 변환, 마스크에서 상자·면적·RLE 산출과 부적합 프레임 판정. web/station.js: 같은 카메라로 빛·부품 번호와 깊이·결함·윤곽을 .NET 메모리에 바로 읽는다. web/dataset.js: PNG·ZIP 작성과 완성된 ZIP 재검사.
+- src/Vision.cs와 Contracts.cs가 JSExport와 자료 형식을 담당한다. Planner.cs는 시드 기반 계획, Sensor.cs는 잡음·톤, Annotations.cs는 깊이·마스크·정답·프레임 판정을 맡는다. FrameBuffer.cs에서만 평면 주소를 계산해 web/scene/passes.js에 전달한다. .NET 메모리가 커질 수 있으므로 JS에서 힙 뷰를 호출 사이에 보관하지 않는다.
+- web/app.js는 세션 수명과 작업 순서를 조정한다. UI는 web/ui/, 작업대·촬영 장치·렌더 패스는 web/scene/, 한 장과 배치 촬영은 capture.js와 batch.js, 파일 작성과 검증은 dataset.js와 web/data/로 분리한다.
 - 난수 스트림이나 호출 순서를 바꾸면 같은 시드의 데이터셋이 달라진다. System.Random은 쓰지 않는다. 학습·검증 분할은 프레임 번호에만 의존한다.
 - 라벨은 깊이 검사를 통과한 픽셀에서만 계산한다. 구멍 누락·파손이 12픽셀 미만으로 보이면 다시 배치하고, 12회 실패하면 제외한다. 직접 구도를 적용한 프레임은 기존 배치를 유지한 채 한 번만 판정한다.
-- web/camera.js의 관찰용 카메라는 촬영용과 분리한다. ‘이 구도로 촬영’으로 복사한 위치와 방향만 미리보기·배치 및 manifest.json에 적용하며, 자동 촬영과 난수 소비 순서를 맞춘다.
+- web/camera.js의 관찰자와 web/lens.js의 촬영 카메라를 구분한다. web/pose.js는 위치와 방향을 따로 바꾼다. 촬영 카메라 조작이나 ‘이 구도로 촬영’으로 정한 자세는 미리보기·배치·manifest.json에 동일하게 적용한다. 이전 조준 지점을 추적하지 않으며 연속 조준 모드는 버튼이나 Esc로만 해제한다.
 - 페이지의 개발 노트(index.html #notes)는 렌더링 단계, 판정 기준, 라이브러리 버전을 설명한다. 해당 코드를 바꾸면 함께 고친다.
 
 ## 기술적 한계
