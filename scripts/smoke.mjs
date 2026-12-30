@@ -45,6 +45,16 @@ await verify(async (page, checkPage) => {
     const bytes = new Uint8Array(readFileSync(await (await waiting).path()));
     return { text, bytes, files: unzipSync(bytes) };
   };
+  // No canvas click should be needed on load or after using the camera toolbar.
+  const coordinates = () => page.textContent('#view-coords');
+  const initialEye = await coordinates();
+  await page.keyboard.press('w');
+  assert.notEqual(await coordinates(), initialEye, '처음 연 화면에서 W 이동이 되지 않습니다.');
+  await page.click('#home');
+  assert.equal(await coordinates(), initialEye);
+  await page.keyboard.press('e');
+  assert.notEqual(await coordinates(), initialEye, '시점 초기화 버튼을 누른 뒤 E 이동이 되지 않습니다.');
+  await page.click('#home');
   await page.screenshot({ path: 'artifacts/desktop.png', fullPage: true });
 
   // Each view shows different data from the same frame, and stepping back restores a frame exactly.
@@ -63,7 +73,6 @@ await verify(async (page, checkPage) => {
 
   // Looking around must not move the eye; moving the observer must not silently edit a shot.
   const stage = page.locator('#stage');
-  const coordinates = () => page.textContent('#view-coords');
   const drag = async (button, dx, dy) => {
     const b = await stage.boundingBox();
     const x = b.x + b.width / 2, y = b.y + b.height / 2;
@@ -81,9 +90,13 @@ await verify(async (page, checkPage) => {
   const eye = await coordinates();
   const tilt = await page.textContent('#view-tilt');
   await page.click('#free-look');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await coordinates(), eye);
+  assert.notEqual(await page.textContent('#view-tilt'), tilt, '제자리 회전 버튼을 누른 뒤 방향키가 작동하지 않습니다.');
+  const turned = await page.textContent('#view-tilt');
   await drag('left', 15, 24);
   assert.equal(await coordinates(), eye);
-  assert.notEqual(await page.textContent('#view-tilt'), tilt);
+  assert.notEqual(await page.textContent('#view-tilt'), turned);
   await page.click('#free-look');
   await page.click('#look');
   await drag('right', 12, 4);
@@ -137,8 +150,14 @@ await verify(async (page, checkPage) => {
   await page.waitForFunction(() => document.querySelector('#now-distance').textContent === '1000mm');
   await slide('defectRate', 0);
   await page.waitForFunction(() => !document.querySelector('#labels .bad'));
-  await page.focus('#stage');
-  await page.keyboard.press('ArrowLeft');
+  const beforeSlider = await coordinates();
+  const slider = page.locator('#tilt-min');
+  const tiltValue = Number(await slider.inputValue());
+  await slider.press('ArrowRight');
+  assert.ok(Number(await slider.inputValue()) > tiltValue);
+  assert.equal(await coordinates(), beforeSlider, '슬라이더를 조절할 때 카메라도 움직입니다.');
+  await slider.press('ArrowLeft');
+  await page.waitForSelector('#use-view:enabled');
 
   // Invalid input is refused with a reason.
   await page.fill('#seed', '-1');

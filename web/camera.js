@@ -81,8 +81,14 @@ export function createView(canvas, sensor, redraw) {
 
   const travel = new THREE.Vector3();
   canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
-  canvas.addEventListener('keydown', event => {
-    if (event.ctrlKey || event.altKey || event.metaKey) return;
+  // A toolbar click moves focus off the canvas. Keep page-level shortcuts available
+  // while the scene is on screen, without taking keys from the editor or native controls.
+  window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    const focused = document.activeElement;
+    if (focused?.isContentEditable || focused?.matches('input, select, textarea')) return;
+    const { top, bottom } = canvas.getBoundingClientRect();
+    if (bottom <= 0 || top >= window.innerHeight) return;
     const step = event.shiftKey ? .2 : 1;
     const turn = inPlace ? -step : step;
     const distance = controls.getDistance() * .04 * step;
