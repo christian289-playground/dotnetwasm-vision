@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createView } from './camera.js';
 import { model, part } from './lab.js';
 import { MAT, SENSOR, program, recipe } from './parts.js';
 
@@ -153,56 +153,30 @@ export async function createStation(canvas, runtime, vision) {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   };
 
-  const view = new THREE.PerspectiveCamera(34, 1, .05, 30);
+  const { view, fit, home, look, pose } = createView(canvas, camera, draw);
   view.layers.enable(PREVIEW);
-  const controls = new OrbitControls(view, canvas);
-  controls.enablePan = false;
-  controls.minDistance = .4;
-  controls.maxDistance = 3.4;
-  controls.maxPolarAngle = 1.62;
-  canvas.style.touchAction = 'pan-y'; // one finger still scrolls the page vertically
-
+  const sight = new THREE.Ray();
   let queued = false;
   function draw() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      rig.visible = view.position.distanceTo(camera.position) > .2; // never look from inside the camera body
+      // Pulling back along the optical axis must not put the virtual camera in front of the parts.
+      sight.origin.copy(view.position);
+      view.getWorldDirection(sight.direction);
+      rig.visible = view.position.distanceToSquared(camera.position) > .2 ** 2
+        && sight.distanceSqToPoint(camera.position) > .1 ** 2;
       renderer.setRenderTarget(null);
       renderer.toneMappingExposure = 1.5;
       renderer.render(scene, view);
     });
   }
-  controls.addEventListener('change', draw);
-  function home() {
-    const narrow = view.aspect < 1.1;
-    controls.target.set(0, .3, 0);
-    view.position.set(.86, .78, 1.26).multiplyScalar(narrow ? 1.3 : 1);
-    controls.update();
-    draw();
-  }
-  function look() {
-    controls.target.copy(aim);
-    view.position.copy(camera.position);
-    controls.update();
-    draw();
-  }
-  function orbit(turn, lift, zoom = 1) {
-    const s = new THREE.Spherical().setFromVector3(view.position.clone().sub(controls.target));
-    s.theta += turn;
-    s.phi = THREE.MathUtils.clamp(s.phi + lift, .05, controls.maxPolarAngle);
-    s.radius = THREE.MathUtils.clamp(s.radius * zoom, controls.minDistance, controls.maxDistance);
-    view.position.setFromSpherical(s).add(controls.target);
-    controls.update();
-    draw();
-  }
   new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = canvas.parentElement;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    view.aspect = w / h;
-    view.updateProjectionMatrix();
+    fit(w, h);
     draw();
   }).observe(canvas.parentElement);
 
@@ -375,5 +349,5 @@ export async function createStation(canvas, runtime, vision) {
     };
   }
 
-  return { arrange, capture, draw, home, look, orbit, resize, solids };
+  return { arrange, capture, draw, home, look: () => look(aim), pose, resize };
 }

@@ -109,6 +109,9 @@ images/{train,val}/000001.png  8비트 sRGB 검사 이미지
 depth/{train,val}/000001.png   16비트 회색조. 광축 방향 거리(mm). 0은 표면 없음
 masks/{train,val}/000001.png   색인 PNG. 색인 값 0은 배경·가림 물체, 1~6은 부품 번호
 manifest.json                  설정, 난수 시드, 카메라 내부값, 프레임별 자세·조명·정답·SHA-256
+카메라 구도를 직접 적용했다면 settings.fixedCamera에 고정 자세가, settings.pinnedFrame에 선택한 프레임 번호와 배치 시도 번호(0부터)가 있습니다.
+각 프레임의 camera.position은 작업 매트 중심 기준 위치(m), right·up·back은 카메라 축입니다. 촬영 방향은 -back입니다.
+distance는 회전 중심까지의 기준 거리(m), tilt는 수직 아래를 기준으로 한 각도(°), fovY는 세로 화각(°)입니다.
 ${format === 'yolo'
     ? `labels/{train,val}/000001.txt  부품마다 한 줄: class x_center y_center width height (0~1 정규화)
 data.yaml                      Ultralytics 형식 데이터 설정`

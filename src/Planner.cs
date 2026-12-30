@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 /// <summary>User ranges. Lengths are millimetres here and metres in the plan.</summary>
 public sealed record Settings(
     uint Seed, int[] Families, int[] Parts, double DefectRate, double[] SizeError, double[] ChipSize, double Occlusion,
-    double[] Distance, double[] Tilt, double[] Light, double[] Kelvin, double[] Noise);
+    double[] Distance, double[] Tilt, double[] Light, double[] Kelvin, double[] Noise, CameraPose? FixedCamera = null);
 
 /// <summary>Amount is percent for a size error and millimetres for a broken edge.</summary>
 public sealed record PartPose(int Family, int Kind, int Variant, int Amount, int Finish, double X, double Z, double Yaw);
@@ -187,9 +187,12 @@ public static partial class Vision
     {
         var distance = rng.Range(o.Distance) / 1000;
         var degrees = rng.Range(o.Tilt);
-        var tilt = degrees * Math.PI / 180;
         var turn = rng.Range(-1.0, 1.0);
-        double tx = parts.Average(p => p.X) + rng.Range(-.03, .03), tz = parts.Average(p => p.Z) + rng.Range(-.03, .03);
+        double offsetX = rng.Range(-.03, .03), offsetZ = rng.Range(-.03, .03);
+        // Consume the same five draws in either mode so changing the camera never changes lighting or noise.
+        if (o.FixedCamera is { } fixedCamera) return fixedCamera;
+        var tilt = degrees * Math.PI / 180;
+        double tx = parts.Average(p => p.X) + offsetX, tz = parts.Average(p => p.Z) + offsetZ;
         // An explicit basis stays defined for a camera looking straight down.
         double s = Math.Sin(turn), c = Math.Cos(turn), st = Math.Sin(tilt), ct = Math.Cos(tilt);
         double[] back = [s * st, ct, c * st], right = [c, 0, -s], up = [-s * ct, st, -c * ct];

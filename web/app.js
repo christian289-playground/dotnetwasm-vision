@@ -25,6 +25,7 @@ const RANGES = {
 
 const values = structuredClone(DEFAULTS);
 let vision, station, runtimeName;
+let cameraLock = null;
 let index = 0, view = 'truth', shown, dirty = false, working = false, batch, archiveUrl;
 
 function buildRanges() {
@@ -70,23 +71,45 @@ function settings() {
   const seed = $('seed').valueAsNumber;
   if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error('시드는 0~4294967295 사이의 정수여야 합니다.');
   return {
-    seed, ...structuredClone(values), defectRate: values.defectRate / 100, occlusion: values.occlusion / 100,
+    seed, ...structuredClone(values), ...cameraLock, defectRate: values.defectRate / 100, occlusion: values.occlusion / 100,
     families: [...document.querySelectorAll('[name=family]:checked')].map(i => +i.value)
   };
 }
 const imageSize = () => $('size').value.split('x').map(Number);
+
+function setCamera(pose) {
+  // Preserve the exact arrangement in the viewfinder, even if auto mode had retried the shot.
+  cameraLock = pose ? { fixedCamera: pose, pinnedFrame: { index: shown.shot.index, attempt: shown.shot.attempt } } : null;
+  $('capture-mode').textContent = pose ? '구도 고정' : '자동 촬영';
+  $('auto-view').hidden = !pose;
+  $('optics-note').textContent = pose
+    ? '구도를 고정해 거리와 기울기는 바뀌지 않습니다. 조명과 잡음만 범위 안에서 뽑습니다.'
+    : '프레임마다 범위 안에서 값을 뽑습니다.';
+  for (const key of ['distance', 'tilt']) {
+    const { inputs, track } = showRange.rows[key];
+    for (const input of inputs) input.disabled = !!pose;
+    track.parentElement.classList.toggle('inactive', !!pose);
+  }
+  clearResult();
+  refresh();
+}
 
 /** One frame: plan, build, render, expose, annotate. Compositions that hide a defect are planned again. */
 async function shoot(options, frameIndex, [width, height]) {
   const text = JSON.stringify(options);
   station.resize(width, height);
   let shot, truth, planes;
+  const pinned = options.pinnedFrame?.index === frameIndex;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    shot = JSON.parse(vision.Plan(text, frameIndex, attempt));
+    shot = JSON.parse(vision.Plan(text, frameIndex, pinned ? options.pinnedFrame.attempt : attempt));
     await station.arrange(shot);
     planes = station.capture(width, height);
     truth = JSON.parse(vision.Annotate(shot.parts.map(p => p.kind)));
-    if (!truth.rejected) break;
+    if (!truth.rejected || pinned) break;
+    if (batch) {
+      await breathe();
+      if (batch.cancelled) throw new DOMException('', 'AbortError');
+    }
   }
   vision.Expose(options.seed | 0, frameIndex, shot.attempt, shot.noise);
   return { shot, truth, width, height, rgb: planes.rgb(), depth: planes.depth(), mask: planes.mask() };
@@ -159,7 +182,9 @@ function show(frame) {
   $('frame-number').textContent = `프레임 ${shot.index + 1}`;
   $('frame-split').textContent = shot.split === 'val' ? '검증용' : '학습용';
   $('rejected').hidden = !truth.rejected;
-  $('rejected').textContent = truth.rejected ? `${ATTEMPTS}번 다시 배치해도 조건을 만족하지 못해 데이터셋에서 제외됩니다: ${truth.rejected}` : '';
+  $('rejected').textContent = !truth.rejected ? '' : cameraLock
+    ? `저장 제외: ${truth.rejected}. 부품이 보이도록 구도를 바꾼 뒤 ‘이 구도로 촬영’을 다시 누르세요.`
+    : `${ATTEMPTS}번 배치해도 조건을 만족하지 못해 데이터셋에서 제외됩니다: ${truth.rejected}`;
   const focal = height / 2 / Math.tan(shot.camera.fovY * Math.PI / 360);
   for (const [id, value] of Object.entries({
     distance: `${Math.round(shot.camera.distance * 1000)}mm`, tilt: `${shot.camera.tilt.toFixed(1)}°`,
@@ -182,6 +207,7 @@ async function refresh() {
   dirty = true;
   if (working || batch) return;
   working = true;
+  $('use-view').disabled = true;
   try {
     while (dirty && !batch) {
       dirty = false;
@@ -194,6 +220,7 @@ async function refresh() {
     message(error.message, true);
   } finally {
     working = false;
+    $('use-view').disabled = false;
   }
 }
 
@@ -273,7 +300,9 @@ async function run() {
       for (const l of frame.truth.labels) { tally[l.kind]++; if (l.visible < .98) occluded++; }
       thumbnail(frame);
     }
-    if (!frames.length) throw new Error('조건을 만족하는 프레임이 없습니다. 가림 확률이나 부품 수를 낮추세요.');
+    if (!frames.length) throw new Error(options.fixedCamera
+      ? '이 구도에서 저장할 수 있는 프레임이 없습니다. 구도를 조정하거나 자동 촬영으로 복귀하세요.'
+      : '조건을 만족하는 프레임이 없습니다. 가림 확률이나 부품 수를 낮추세요.');
     const again = [...new Set([0, frames.length >> 1, frames.length - 1])];
     for (const [n, i] of again.entries()) {
       progress(n, again.length, `같은 시드로 다시 촬영해 비교 중 (${n + 1} / ${again.length})`);
@@ -330,9 +359,8 @@ function reset() {
   for (const id of ['seed', 'count']) $(id).value = $(id).defaultValue;
   for (const id of ['size', 'format']) $(id).selectedIndex = 0;
   index = 0;
-  clearResult();
   station.home();
-  refresh();
+  setCamera(null);
 }
 
 function bind() {
@@ -344,17 +372,13 @@ function bind() {
   $('reset').addEventListener('click', reset);
   $('home').addEventListener('click', station.home);
   $('look').addEventListener('click', station.look);
+  $('use-view').addEventListener('click', () => setCamera(station.pose()));
+  $('auto-view').addEventListener('click', () => setCamera(null));
   $('run').addEventListener('click', run);
   $('cancel').addEventListener('click', () => { batch.cancelled = true; message('취소하는 중'); });
   for (const input of document.querySelectorAll('[name=view]')) input.addEventListener('change', () => {
     view = input.value;
     paint($('image'), shown, view);
-  });
-  $('stage').addEventListener('keydown', event => {
-    const move = { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.08], ArrowDown: [0, .08], '+': [0, 0, .9], '=': [0, 0, .9], '-': [0, 0, 1.11] }[event.key];
-    if (!move) return;
-    event.preventDefault();
-    station.orbit(...move);
   });
   $('stage').addEventListener('webglcontextlost', () => fail(new Error('그래픽 장치 연결이 끊겼습니다. 페이지를 새로 고치세요.')));
 }

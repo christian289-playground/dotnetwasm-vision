@@ -60,7 +60,76 @@ await verify(async (page, checkPage) => {
   const second = await settled(first);
   await page.click('#previous');
   assert.equal(await settled(second), first, '같은 시드의 프레임이 달라졌습니다.');
+
+  // Looking around must not move the eye; moving the observer must not silently edit a shot.
+  const stage = page.locator('#stage');
+  const coordinates = () => page.textContent('#view-coords');
+  const drag = async (button, dx, dy) => {
+    const b = await stage.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button });
+    await page.mouse.move(x + dx, y + dy, { steps: 3 });
+    await page.mouse.up({ button });
+  };
+  await page.click('#use-view');
+  await page.waitForSelector('#use-view:enabled');
+  assert.ok(await page.isHidden('#rejected'), '첫 화면에서 바로 촬영한 부품이 식별되지 않습니다.');
+  await page.click('#auto-view');
+  await page.waitForSelector('#use-view:enabled');
+  await page.click('#look');
+  const eye = await coordinates();
+  const tilt = await page.textContent('#view-tilt');
+  await page.click('#free-look');
+  await drag('left', 15, 24);
+  assert.equal(await coordinates(), eye);
+  assert.notEqual(await page.textContent('#view-tilt'), tilt);
+  await page.click('#free-look');
+  await page.click('#look');
+  await drag('right', 12, 4);
+  assert.notEqual(await coordinates(), eye, '우클릭 이동이 관찰 위치를 바꾸지 못했습니다.');
+  const panned = await coordinates();
+  await stage.press('d');
+  assert.notEqual(await coordinates(), panned);
+  await stage.press('-');
+  await stage.press('-');
+  await stage.press('-');
+  await stage.press('ArrowUp');
+  assert.equal(await pixels(), first);
+
+  // The committed pose must drive both preview and every ZIP plane, not follow further navigation.
+  await page.click('#use-view');
+  await page.waitForSelector('#use-view:enabled');
+  assert.ok(await page.isDisabled('#tilt-min'));
+  const manual = await pixels();
+  assert.notEqual(manual, first);
+  const distance = await page.textContent('#now-distance');
+  await page.click('#home');
+  assert.equal(await pixels(), manual);
+  await page.fill('#count', '2');
+  const fixed = await batch();
+  assert.equal(fixed.text, '완료');
+  const locked = JSON.parse(Buffer.from(fixed.files['manifest.json']));
+  assert.equal(locked.frames.length, 2);
+  for (const frame of locked.frames) {
+    assert.deepEqual(frame.camera, locked.settings.fixedCamera);
+    assert.equal(`${Math.round(frame.camera.distance * 1000)}mm`, distance);
+  }
+  const captured = png(fixed.files[`images/${locked.frames[0].split}/000001.png`]);
+  let hash = 0;
+  for (let y = 0; y < captured.height; y++) for (let x = 0; x < captured.width * 3; x += 3) {
+    for (let c = 0; c < 3; c++) hash = Math.imul(hash, 31) + captured.at(x + c, y) | 0;
+    hash = Math.imul(hash, 31) + 255 | 0;
+  }
+  assert.equal(hash, manual, '고정한 미리보기와 ZIP의 첫 사진이 다릅니다.');
+  await page.click('#auto-view');
+  await page.waitForSelector('#use-view:enabled');
+  assert.equal(await pixels(), second, '자동 촬영 복귀 후 기존 시드 구도가 달라졌습니다.');
+  assert.ok(await page.isEnabled('#tilt-min'));
+  await page.click('#previous');
+  await page.waitForSelector('#use-view:enabled');
   await page.check('[name=view][value=truth]', { force: true });
+  console.log('✓ 자유 시점 이동·제자리 회전·고정 구도 배치와 RGB 일치·자동 복귀');
 
   // A single-valued range must reach the renderer, and crossing thumbs must stay ordered.
   await slide('distance-min', 1000);
