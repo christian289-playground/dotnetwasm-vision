@@ -1,5 +1,6 @@
 import { boot, fail, ready } from './lab.js';
 import { createStation } from './station.js';
+import { bindLens } from './lens.js';
 import { digest, encode, inspect, pack, PALETTE } from './dataset.js';
 import { CLASSES, FAMILIES } from './parts.js';
 
@@ -24,7 +25,7 @@ const RANGES = {
 };
 
 const values = structuredClone(DEFAULTS);
-let vision, station, runtimeName;
+let vision, station, runtimeName, showLens;
 let cameraLock = null;
 let index = 0, view = 'truth', shown, dirty = false, working = false, batch, archiveUrl;
 
@@ -105,7 +106,8 @@ async function shoot(options, frameIndex, [width, height]) {
     await station.arrange(shot);
     planes = station.capture(width, height);
     truth = JSON.parse(vision.Annotate(shot.parts.map(p => p.kind)));
-    if (!truth.rejected || pinned) break;
+    // A blank view through a manually aimed lens is intentional. Don't hunt for another subject.
+    if (!truth.rejected || pinned || (options.fixedCamera && truth.labels.length === 0)) break;
     if (batch) {
       await breathe();
       if (batch.cancelled) throw new DOMException('', 'AbortError');
@@ -177,13 +179,14 @@ function paint(canvas, frame, mode) {
 function show(frame) {
   shown = frame;
   const { shot, truth, width, height } = frame;
+  showLens(shot.camera);
   paint($('image'), frame, view);
   station.draw();
   $('frame-number').textContent = `프레임 ${shot.index + 1}`;
   $('frame-split').textContent = shot.split === 'val' ? '검증용' : '학습용';
   $('rejected').hidden = !truth.rejected;
   $('rejected').textContent = !truth.rejected ? '' : cameraLock
-    ? `저장 제외: ${truth.rejected}. 부품이 보이도록 구도를 바꾼 뒤 ‘이 구도로 촬영’을 다시 누르세요.`
+    ? `미리보기만 표시합니다. ${truth.rejected} — 학습용으로 저장하려면 부품이 보이도록 렌즈를 돌리세요.`
     : `${ATTEMPTS}번 배치해도 조건을 만족하지 못해 데이터셋에서 제외됩니다: ${truth.rejected}`;
   const focal = height / 2 / Math.tan(shot.camera.fovY * Math.PI / 360);
   for (const [id, value] of Object.entries({
@@ -213,7 +216,7 @@ async function refresh() {
       dirty = false;
       await new Promise(requestAnimationFrame);
       const frame = await shoot(settings(), index, imageSize());
-      if (!batch) show(frame);
+      if (!batch && !dirty) show(frame);
       message('');
     }
   } catch (error) {
@@ -364,6 +367,7 @@ function reset() {
 }
 
 function bind() {
+  showLens = bindLens(station, setCamera);
   for (const input of document.querySelectorAll('[name=family]')) input.addEventListener('change', refresh);
   for (const id of ['seed', 'size']) $(id).addEventListener('change', refresh);
   $('dice').addEventListener('click', () => { $('seed').value = crypto.getRandomValues(new Uint32Array(1))[0]; index = 0; refresh(); });

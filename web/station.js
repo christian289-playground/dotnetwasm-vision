@@ -133,7 +133,7 @@ export async function createStation(canvas, runtime, vision) {
   }
   head.rotation.x = Math.PI / 2; // Sculta's lens points down, a camera looks along -Z
   const sensor = new THREE.Group().add(head);
-  const frustum = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(48), 3)),
+  const frustum = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(54), 3)),
     new THREE.LineBasicMaterial({ color: 0xb29aff, transparent: true, opacity: .75 }));
   const beam = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(36), 3)),
     new THREE.MeshBasicMaterial({ color: 0xb29aff, transparent: true, opacity: .045, side: THREE.DoubleSide, depthWrite: false }));
@@ -156,19 +156,44 @@ export async function createStation(canvas, runtime, vision) {
   const { view, fit, home, look, pose } = createView(canvas, camera, draw);
   view.layers.enable(PREVIEW);
   const sight = new THREE.Ray();
-  let queued = false;
+  const picker = new THREE.Raycaster();
+  let queued = false, livePose, liveImage;
+  function pickSurface(clientX, clientY) {
+    const bounds = canvas.getBoundingClientRect();
+    view.updateMatrixWorld();
+    picker.setFromCamera({
+      x: 2 * (clientX - bounds.left) / bounds.width - 1,
+      y: 1 - 2 * (clientY - bounds.top) / bounds.height
+    }, view);
+    // The default raycaster layer contains real surfaces but not the displayed camera and beams.
+    return picker.intersectObjects(scene.children)[0]?.point;
+  }
+
+  function previewLens(pose, image) {
+    livePose = pose;
+    liveImage = image;
+    draw();
+  }
   function draw() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
+      renderer.setRenderTarget(null);
+      renderer.toneMappingExposure = 1.5;
+      if (livePose) {
+        pointSensor(livePose);
+        // Reuse the WebGL context before drawing the observer. The sensor projection
+        // is 4:3; drawImage maps its full viewport back to that aspect ratio.
+        renderer.render(scene, camera);
+        liveImage.getContext('2d').drawImage(canvas, 0, 0, liveImage.width, liveImage.height);
+        livePose = null;
+      }
       // Pulling back along the optical axis must not put the virtual camera in front of the parts.
       sight.origin.copy(view.position);
       view.getWorldDirection(sight.direction);
       rig.visible = view.position.distanceToSquared(camera.position) > .2 ** 2
         && sight.distanceSqToPoint(camera.position) > .1 ** 2;
-      renderer.setRenderTarget(null);
-      renderer.toneMappingExposure = 1.5;
       renderer.render(scene, view);
     });
   }
@@ -220,40 +245,59 @@ export async function createStation(canvas, runtime, vision) {
       contents.add(prop);
     }
 
-    const { position, right, up, back, fovY, distance } = shot.camera;
-    camera.fov = fovY;
-    camera.position.fromArray(position);
-    camera.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...[right, up, back].map(v => new THREE.Vector3(...v))));
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    aim.copy(camera.position).addScaledVector(new THREE.Vector3(...back), -distance);
-
     key.position.fromArray(shot.light.position);
     key.color.setRGB(...shot.light.color);
     key.intensity = shot.light.intensity * 2.2;
     scene.environmentIntensity = shot.light.ambient * .62;
     renderer.shadowMap.needsUpdate = true;
 
-    sensor.position.copy(camera.position);
-    sensor.quaternion.copy(camera.quaternion);
     softbox.position.copy(key.position);
     softbox.lookAt(0, 0, 0);
     diffuser.material.color.copy(key.color).multiplyScalar(1 + shot.light.intensity * 1.5);
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
-      const ray = new THREE.Vector3(x, y, .5).unproject(camera).sub(camera.position).normalize();
-      const reach = ray.y < 0 ? -camera.position.y / ray.y : Infinity;
-      return ray.multiplyScalar(Math.min(reach, distance * 1.7)).add(camera.position);
-    });
+    livePose = null;
+    pointSensor(shot.camera);
+  }
+
+  const basis = new THREE.Matrix4(), axis = new THREE.Vector3();
+  const corners = Array.from({ length: 4 }, () => new THREE.Vector3());
+  const top = new THREE.Vector3(-.5, 0, -.3), foot = new THREE.Vector3(-.5, -.004, -.3);
+  const mount = new THREE.Vector3();
+  function pointSensor({ position, right, up, back, fovY, distance }) {
+    camera.fov = fovY;
+    camera.position.fromArray(position);
+    basis.set(right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, 0, 0, 0, 1);
+    camera.quaternion.setFromRotationMatrix(basis);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    axis.fromArray(back);
+    aim.copy(camera.position).addScaledVector(axis, -distance);
+    sensor.position.copy(camera.position);
+    sensor.quaternion.copy(camera.quaternion);
+
     const lines = frustum.geometry.attributes.position, faces = beam.geometry.attributes.position;
-    corners.forEach((c, i) => {
-      const next = corners[(i + 1) % 4];
-      [camera.position, c, c, next].forEach((p, k) => lines.setXYZ(i * 4 + k, ...p));
-      [camera.position, c, next].forEach((p, k) => faces.setXYZ(i * 3 + k, ...p));
-    });
+    for (let i = 0; i < 4; i++) {
+      const ray = corners[i].set(i === 0 || i === 3 ? -1 : 1, i < 2 ? -1 : 1, .5)
+        .unproject(camera).sub(camera.position).normalize();
+      const reach = -camera.position.y / ray.y;
+      const length = distance * 1.7;
+      ray.multiplyScalar(reach > 0 ? Math.min(reach, length) : length).add(camera.position);
+    }
+    for (let i = 0; i < 4; i++) {
+      const c = corners[i], next = corners[(i + 1) % 4];
+      lines.setXYZ(i * 4, ...camera.position);
+      lines.setXYZ(i * 4 + 1, ...c);
+      lines.setXYZ(i * 4 + 2, ...c);
+      lines.setXYZ(i * 4 + 3, ...next);
+      faces.setXYZ(i * 3, ...camera.position);
+      faces.setXYZ(i * 3 + 1, ...c);
+      faces.setXYZ(i * 3 + 2, ...next);
+    }
+    lines.setXYZ(16, ...camera.position);
+    lines.setXYZ(17, ...aim);
     lines.needsUpdate = faces.needsUpdate = true;
-    const top = new THREE.Vector3(-.5, Math.max(camera.position.y + .1, .6), -.3);
-    between(mast, new THREE.Vector3(-.5, -.004, -.3), top);
-    between(arm, top, camera.position.clone().addScaledVector(new THREE.Vector3(...back), .05));
+    top.y = Math.max(camera.position.y + .1, .6);
+    between(mast, foot, top);
+    between(arm, top, mount.copy(camera.position).addScaledVector(axis, .05));
   }
 
   let frame;
@@ -349,5 +393,5 @@ export async function createStation(canvas, runtime, vision) {
     };
   }
 
-  return { arrange, capture, draw, home, look: () => look(aim), pose, resize };
+  return { arrange, capture, draw, home, look: () => look(aim), pose, resize, previewLens, pickSurface, near: camera.near };
 }
