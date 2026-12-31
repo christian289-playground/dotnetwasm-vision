@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { unzipSync, unzlibSync } from 'fflate';
 import { verify } from './browser.mjs';
+import { compareRenderers } from './renderers.mjs';
 
 // Reads the unfiltered PNGs the app writes, independently of its own checker.
 function png(bytes) {
@@ -27,6 +28,8 @@ function boxes({ width, height, at }) {
 }
 
 await verify(async (page, checkPage) => {
+  await compareRenderers(page, '.viewport');
+
   const pixels = () => page.$eval('#image', c => {
     const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let hash = 0;
