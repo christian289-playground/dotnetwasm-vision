@@ -13,7 +13,8 @@ const flat = (r, g, b, a, options) => new THREE.ShaderMaterial({
 });
 
 // Only this module bridges the WebGL targets and the planes owned by .NET.
-export function createPasses(renderer, scene, camera, { contents, placed, flaws }, runtime, vision) {
+// `output` draws each pass with whichever renderer the page has chosen.
+export function createPasses(renderer, output, scene, camera, { contents, placed, flaws }, runtime, vision) {
   let frame;
   function resize(width, height) {
     if (frame?.width === width && frame.height === height) return;
@@ -40,14 +41,12 @@ export function createPasses(renderer, scene, camera, { contents, placed, flaws 
     const pixels = width * height;
     // Memory may grow during a managed call. Reacquire the current heap, not a cached view.
     const plane = (address, Type, count) => new Type(runtime.localHeapViewU8().buffer, address, pixels * count);
-    const read = (target, view) => renderer.readRenderTargetPixels(target, 0, 0, width, height, view);
+    const draw = (target, view) => output.capture(target, scene, camera, view);
     const { background, fog } = scene;
     renderer.getClearColor(clear);
     const alpha = renderer.getClearAlpha();
 
-    renderer.setRenderTarget(light);
-    renderer.render(scene, camera);
-    read(light, plane(planes.light, Uint16Array, 4));
+    draw(light, plane(planes.light, Uint16Array, 4));
 
     const swapped = [];
     const replace = pick => scene.traverseVisible(o => {
@@ -63,9 +62,7 @@ export function createPasses(renderer, scene, camera, { contents, placed, flaws 
     renderer.setClearColor(0, 0);
     try {
       replace(o => numbered[placed.indexOf(o)] ?? props);
-      renderer.setRenderTarget(surface);
-      renderer.render(scene, camera);
-      read(surface, plane(planes.surface, Float32Array, 4));
+      draw(surface, plane(planes.surface, Float32Array, 4));
       restore();
 
       replace(() => nothing);
@@ -78,9 +75,7 @@ export function createPasses(renderer, scene, camera, { contents, placed, flaws 
         marks.add(mesh);
       }
       scene.add(marks);
-      renderer.setRenderTarget(byte);
-      renderer.render(scene, camera);
-      read(byte, plane(planes.defect, Uint8Array, 4));
+      draw(byte, plane(planes.defect, Uint8Array, 4));
       scene.remove(marks);
       restore();
 
@@ -91,8 +86,7 @@ export function createPasses(renderer, scene, camera, { contents, placed, flaws 
       for (let half = 0; half * 4 < placed.length; half++) {
         placed.forEach((mesh, i) => { mesh.visible = i >> 2 === half; });
         replace(o => channels[placed.indexOf(o) % 4]);
-        renderer.render(scene, camera);
-        read(byte, plane(half ? planes.outlineB : planes.outlineA, Uint8Array, 4));
+        draw(byte, plane(half ? planes.outlineB : planes.outlineA, Uint8Array, 4));
         restore();
       }
       for (const o of [...hidden, ...contents.children]) o.visible = true;
@@ -100,7 +94,6 @@ export function createPasses(renderer, scene, camera, { contents, placed, flaws 
       restore();
       Object.assign(scene, { background, fog });
       renderer.setClearColor(clear, alpha);
-      renderer.setRenderTarget(null);
     }
     return {
       rgb: () => plane(planes.rgb, Uint8Array, 3).slice(),

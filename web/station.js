@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSwitch } from '../silk/switch.js';
 import { createView } from './camera.js';
 import { createWorkbench } from './scene/workbench.js';
 import { createRig, PREVIEW } from './scene/rig.js';
@@ -6,6 +7,7 @@ import { createPasses } from './scene/passes.js';
 
 export async function createStation(canvas, runtime, vision, placeGrip) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const output = createSwitch(renderer);
   if (!renderer.getContext().getExtension('EXT_color_buffer_float')) {
     throw new Error('실수 렌더 버퍼를 지원하는 WebGL 2 브라우저가 필요합니다.');
   }
@@ -20,7 +22,7 @@ export async function createStation(canvas, runtime, vision, placeGrip) {
 
   const [bench, rig] = await Promise.all([createWorkbench(renderer, scene), createRig(scene)]);
   const { camera } = rig;
-  const passes = createPasses(renderer, scene, camera, bench, runtime, vision);
+  const passes = createPasses(renderer, output, scene, camera, bench, runtime, vision);
   const { view, fit, home, look, pose } = createView(canvas, camera, draw);
   view.layers.enable(PREVIEW);
   const sight = new THREE.Ray(), grip = new THREE.Vector3();
@@ -69,25 +71,25 @@ export async function createStation(canvas, runtime, vision, placeGrip) {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      renderer.setRenderTarget(null);
       renderer.toneMappingExposure = 1.5;
       if (livePose) {
         rig.pointSensor(livePose);
         // Reuse the context before drawing the observer. Map the sensor's entire projection to 4:3.
-        renderer.render(scene, camera);
-        liveImage.getContext('2d').drawImage(canvas, 0, 0, liveImage.width, liveImage.height);
+        output.render(scene, camera);
+        liveImage.getContext('2d').drawImage(output.canvas, 0, 0, liveImage.width, liveImage.height);
         livePose = null;
       }
       sight.origin.copy(view.position);
       view.getWorldDirection(sight.direction);
       rig.root.visible = view.position.distanceToSquared(camera.position) > .2 ** 2
         && sight.distanceSqToPoint(camera.position) > .1 ** 2;
-      renderer.render(scene, view);
+      output.render(scene, view);
       grip.set(0, 0, .03).applyMatrix4(rig.sensor.matrixWorld).project(view);
       placeGrip(rig.root.visible && Math.abs(grip.z) <= 1 && Math.abs(grip.x) <= 1 && Math.abs(grip.y) <= 1 ? grip : null);
     });
   }
 
+  output.mount(document.querySelector('.intro'), draw);
   new ResizeObserver(() => {
     const { clientWidth: width, clientHeight: height } = canvas.parentElement;
     if (!width || !height) return;

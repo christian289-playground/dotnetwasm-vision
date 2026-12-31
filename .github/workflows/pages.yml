@@ -25,6 +25,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - run: dotnet workload install wasm-tools --skip-manifest-update
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm test
