@@ -16,8 +16,11 @@ export async function compareRenderers(page, viewport, { settle = () => page.wai
     await settle();
     assert.equal(await page.getAttribute(`[data-renderer="${kind}"]`, 'aria-pressed'), 'true', `${name} 선택이 풀림: ${await page.textContent('.renderer-switch span')}`);
     // Only the canvas of the renderer under test may reach the picture. Three.js marks its own.
+    // Chrome dithers a CSS gradient differently each time it paints it, so a transparent canvas gets a plain background.
     const chosen = kind === 'silk' ? '.silk-view' : 'canvas[data-engine]';
-    const style = await page.addStyleTag({ content: `${viewport} * { visibility: hidden !important; } ${viewport} ${chosen} { visibility: visible !important; }` });
+    const style = await page.addStyleTag({ content: `${viewport} { background: #808080 !important; }
+      ${viewport}::before, ${viewport}::after { display: none !important; }
+      ${viewport} * { visibility: hidden !important; } ${viewport} ${chosen} { visibility: visible !important; }` });
     const picture = await page.locator(viewport).screenshot(save ? { path: `${save}-${name}.png` } : {});
     await style.evaluate(element => element.remove());
     return { picture: picture.toString('base64'), values: await sample() };
