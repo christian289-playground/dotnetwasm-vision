@@ -165,27 +165,32 @@
       <p>ZIP에는 RGB(8비트), 깊이(16비트, mm), 부품 마스크(색인 PNG), 라벨, 카메라 내부값과 프레임별 조건을 담은 manifest.json, 형식 설명, 출처 표시가 들어 있습니다. 약 20%는 검증용으로 나뉩니다.</p>
       <p>3D 장면은 별도의 관찰자 시점입니다. ‘관찰자 회전’을 켜면 그 자리에서 둘러볼 수 있고 ‘촬영 시점’을 누르면 렌즈 위치로 이동합니다. 장면에서는 방향키로 회전하고 WASD로 전후좌우, Q/E로 아래위로 이동합니다. Shift를 누르면 미세 조정합니다. 입력칸과 슬라이더에서는 해당 조작이 우선합니다.</p>
       <p>‘이 구도로 촬영’ 후에는 장면을 다시 움직여도 촬영 구도가 유지됩니다. 새 구도를 적용하려면 같은 버튼을 다시 누르세요. ‘시점 초기화’는 관찰 위치만 되돌리고 ‘자동 촬영 복귀’는 카메라 거리와 기울기를 다시 무작위로 정합니다.</p>
-      <p>같은 설정과 시드는 같은 배치와 정답을 만듭니다. 픽셀까지 같은 결과는 같은 기기와 브라우저에서만 보장됩니다.</p>
+      <p>같은 설정과 시드로 촬영 계획을 재현할 수 있습니다. 픽셀까지 비교하려면 기기와 브라우저, 렌더러를 같게 두세요.</p>
       <p>재질과 광학은 단순화했으므로 학습한 모델은 실제 사진으로 따로 검증해야 합니다. 모든 계산은 브라우저 안에서 끝나며 이미지를 전송하지 않습니다.</p>
     </details>
 
     <section id="notes" class="panel" aria-labelledby="notes-title">
       <h2 id="notes-title">개발 노트</h2>
-      <p class="lead">3D 화면은 <b>Three.js 0.188.0</b>의 <code>WebGLRenderer</code>가 브라우저의 <b>WebGL 2</b>로 그립니다. Sculta는 부품 형상을 만들고, C#은 촬영 조건과 정답을 계산합니다. 이미지 생성과 검사는 모두 브라우저에서 끝납니다.</p>
+      <p class="lead">제목 옆에서 <b>Three.js</b>(기본값)와 <b>Silk.NET</b> 중 하나를 고르세요. 선택한 렌더러가 WebGL 2로 3D 장면을 그리고 학습용 이미지도 촬영합니다. Sculta는 부품 형상을 만들고, C#은 촬영 조건과 정답을 계산합니다. 모든 작업은 브라우저 안에서 끝납니다.</p>
 
       <h3>기술별 역할</h3>
       <dl class="roles">
-        <div><dt>Three.js · WebGL 2</dt><dd>금속의 색과 거칠기에 따라 빛이 다르게 반사되도록 물리 기반 재질을 씁니다. 반사광은 가상 스튜디오의 환경 맵으로, 그림자는 2048×2048 그림자 맵으로 계산합니다.</dd></div>
+        <div><dt>Three.js 0.188.0 · WebGL 2</dt><dd>기본 렌더러는 <code>WebGLRenderer</code>입니다. 두 렌더러 모두 금속 재질의 반사광을 가상 스튜디오의 환경 맵으로, 그림자를 2048×2048 그림자 맵으로 계산합니다.</dd></div>
         <div><dt>Sculta WASM</dt><dd>부품과 결함, 작업 매트, 카메라 장치를 mm 단위 코드로 만듭니다. 구멍과 파손은 그림이 아니라 입체 연산으로 깎은 형상입니다.</dd></div>
         <div><dt>SimReady GLB</dt><dd>작업대, 렌치, 드라이버, 베어링, 팔레트, 상자는 NVIDIA 모형입니다. 공구는 부품을 가리는 물체로도 쓰입니다.</dd></div>
         <div><dt>.NET 11 WebAssembly</dt><dd>JavaScript가 <code>[JSExport]</code>로 공개한 C# 함수를 직접 호출합니다. C#이 배치·카메라·조명 값을 정하고 센서 잡음과 색 변환을 적용합니다. Blazor는 쓰지 않습니다.</dd></div>
       </dl>
 
+      <h3>Silk.NET을 선택하면 무엇이 달라지나요?</h3>
+      <p>처음 선택할 때만 렌더링 전용 .NET 11 런타임을 포함해 약 3.5 MB를 추가로 받습니다. 불러오거나 그리는 중 문제가 생기면 이유를 표시하고 Three.js로 돌아갑니다.</p>
+      <p>GLB 모형 읽기, 카메라 조작과 지점 조준은 계속 Three.js가 맡습니다. Three.js가 완성한 GLSL 셰이더도 그대로 씁니다. 달라지는 부분은 그리기 과정입니다. C#이 보이는 물체와 그릴 순서를 정하고 버퍼·텍스처·그림자 맵과 셰이더에 전달할 값을 관리하며, Silk.NET.OpenGLES를 통해 WebGL 2에 그리기를 요청합니다.</p>
+      <p>관찰 화면뿐 아니라 렌즈를 움직일 때의 미리보기와 배치 촬영에도 선택한 렌더러를 씁니다. 촬영 후에는 어느 쪽이든 같은 C# 코드가 센서 잡음을 더하고 마스크에서 보이는 부품의 면적과 정답 상자를 계산합니다.</p>
+
       <h3>한 프레임이 만들어지는 순서</h3>
       <ol class="flow">
         <li><b>계획</b><span>C#이 시드와 프레임 번호로 부품 위치, 결함, 공구, 카메라, 조명을 정합니다. 부품끼리 겹치는 자리는 다시 뽑습니다.</span></li>
         <li><b>형상 생성</b><span>필요한 부품 코드를 Sculta로 실행합니다. 같은 형상은 한 번만 만들고 다시 씁니다.</span></li>
-        <li><b>촬영용 렌더링 5회</b><span>빛, 부품 번호와 깊이, 결함 부위를 한 번씩 그립니다. 이어 가림이 없을 때의 윤곽을 두 번에 나눠 그립니다. 한 번에 RGBA 네 채널로 부품 네 개를 구분하고, 한 장에는 최대 여섯 개가 들어갑니다.</span></li>
+        <li><b>촬영용 렌더링 4~5회</b><span>선택한 렌더러가 빛, 부품 번호와 깊이, 결함 부위를 한 번씩 그립니다. 가림이 없을 때의 윤곽은 RGBA 네 채널에 부품 네 개씩 담아, 부품이 다섯 개 이상이면 한 번 더 그립니다.</span></li>
         <li><b>센서 모사</b><span>C#이 렌즈 주변부 감광과 잡음을 더한 뒤 8비트 sRGB로 바꿉니다.</span></li>
         <li><b>정답 계산</b><span>가장 앞에 보이는 부품 픽셀로 상자와 면적을 구합니다. COCO 분할 정보는 마스크를 위에서 아래로 한 열씩 읽어 같은 값이 이어지는 길이(RLE)로 기록합니다.</span></li>
         <li><b>판정</b><span>부품은 80픽셀 이상, 가림 전 면적의 20% 이상 보여야 합니다. 구멍 누락·파손은 결함도 12픽셀 이상 보여야 합니다. 직접 구도를 잡은 프레임은 재배치 없이 판정하고, 나머지는 최대 12번 배치합니다.</span></li>
@@ -195,7 +200,7 @@
       <div class="decisions">
         <article><h4>관찰용과 촬영용 카메라 분리하기</h4><p>렌즈를 돌리면 촬영 위치는 유지하고 세 방향 축만 다시 계산합니다. 지점 조준은 관찰 화면에서 광선을 쏴 처음 닿은 표면을 향하게 합니다. 조작 중에는 RGB를 바로 보여 주고, 손을 떼면 그 방향으로 잡음과 깊이, 마스크, 정답을 계산합니다. 관찰용 카메라 모형과 시야선은 결과에 찍히지 않습니다.</p></article>
         <article><h4>렌치가 부품을 가리면?</h4><p>예를 들어 가리기 전 부품이 1,000픽셀이고 렌치 아래에 200픽셀이 숨으면, 마스크에는 800픽셀만 남고 ‘보임’은 80%입니다. 상자는 남은 픽셀의 바깥 경계로 정하므로 가운데만 가리면 면적은 줄어도 상자는 그대로입니다.</p></article>
-        <article><h4>픽셀을 한꺼번에 넘기기</h4><p>화소당 42바이트인 버퍼 하나를 함께 씁니다. 해상도가 바뀔 때 C#이 각 영상의 시작 위치를 알려 주면 WebGL이 그 위치에 직접 씁니다. JavaScript가 각 영상의 메모리 위치를 다시 계산할 필요가 없습니다.</p></article>
+        <article><h4>픽셀을 한꺼번에 넘기기</h4><p>해상도가 바뀔 때 정답 계산용 C# 코드가 화소당 42바이트인 버퍼에서 각 영상의 시작 위치를 알려 줍니다. Three.js는 이곳에 픽셀을 바로 읽어 들이고, Silk.NET은 별도 런타임에서 읽은 픽셀을 영상 단위로 복사합니다.</p></article>
         <article><h4>조준 모드와 촬영 방향 분리하기</h4><p>조준 모드는 클릭을 어떤 동작으로 해석할지만 정합니다. 클릭한 지점까지의 방향은 한 번만 구합니다. 이후 카메라를 옮기면 시야도 함께 움직이고, 다음 클릭은 새 위치를 기준으로 방향을 정합니다.</p></article>
         <article><h4>결함 부위를 형상 차이로 찾기</h4><p>뚫리지 않은 구멍을 채운 재료나 떨어져 나간 조각을 별도 입체로 만듭니다. 같은 장면에서 깊이를 비교해 보이는 부분에만 붉은 점선을 그립니다. 치수 오차는 부품의 비율이 달라지는 결함이라 별도 점선이 없습니다.</p></article>
         <article><h4>시드로 다시 만들기</h4><p>.NET의 System.Random 대신 순서가 고정된 SplitMix64를 구현했습니다. 배치 촬영은 최대 3장을 다시 찍어 SHA-256을 비교합니다.</p></article>
@@ -210,10 +215,12 @@
       </dl>
 
       <h3>검증과 배포</h3>
-      <p>자동 검사는 Chrome에서 앱을 실제로 조작합니다. 내려받은 YOLO·COCO 파일을 마스크와 대조하고, 같은 설정의 ZIP이 바이트까지 같은지, 취소와 잘못된 입력, 390·1366px 화면을 확인합니다. GitHub Actions는 이 검사를 통과한 결과만 GitHub Pages에 올립니다.</p>
+      <p>자동 검사는 Chrome에서 첫 장면을 Three.js와 Silk.NET으로 그려 픽셀을 비교한 뒤 Three.js로 돌아옵니다. 내려받은 YOLO·COCO 파일을 마스크와 대조하고, 같은 설정의 ZIP이 바이트까지 같은지, 취소와 잘못된 입력, 390·1366px 화면을 확인합니다. GitHub Actions는 이 검사를 통과한 결과만 GitHub Pages에 올립니다.</p>
 
       <h3>소스 안내</h3>
       <dl class="sources">
+        <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/silk/Frame.cs" target="_blank" rel="noopener"><code>silk/Frame.cs</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/silk/Resources.cs" target="_blank" rel="noopener"><code>silk/Resources.cs</code></a></dt><dd>Silk.NET 렌더링과 그래픽 자원 관리</dd></div>
+        <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/silk/bridge.js" target="_blank" rel="noopener"><code>silk/bridge.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/silk/switch.js" target="_blank" rel="noopener"><code>silk/switch.js</code></a></dt><dd>장면 전달과 렌더러 전환·복귀</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/app.js" target="_blank" rel="noopener"><code>web/app.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/tree/master/web/ui" target="_blank" rel="noopener"><code>web/ui/</code></a></dt><dd>촬영 세션과 설정·미리보기·결과 화면</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/capture.js" target="_blank" rel="noopener"><code>web/capture.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/batch.js" target="_blank" rel="noopener"><code>web/batch.js</code></a></dt><dd>단일 프레임 촬영과 일괄 생성·취소·재현성 검사</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/camera.js" target="_blank" rel="noopener"><code>web/camera.js</code></a></dt><dd>자유 카메라 조작과 4:3 촬영 구도</dd></div>
@@ -225,7 +232,7 @@
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/src/FrameBuffer.cs" target="_blank" rel="noopener"><code>src/FrameBuffer.cs</code></a></dt><dd>영상 버퍼 배치와 해상도 변경</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/src/Sensor.cs" target="_blank" rel="noopener"><code>src/Sensor.cs</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/src/Annotations.cs" target="_blank" rel="noopener"><code>src/Annotations.cs</code></a></dt><dd>센서 모사와 정답 계산</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/parts.js" target="_blank" rel="noopener"><code>web/parts.js</code></a></dt><dd>부품과 결함의 Sculta 코드</dd></div>
-        <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/station.js" target="_blank" rel="noopener"><code>web/station.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/tree/master/web/scene" target="_blank" rel="noopener"><code>web/scene/</code></a></dt><dd>Three.js 작업대·촬영 장치와 렌더링 단계</dd></div>
+        <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/station.js" target="_blank" rel="noopener"><code>web/station.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/tree/master/web/scene" target="_blank" rel="noopener"><code>web/scene/</code></a></dt><dd>작업대·촬영 장치와 두 렌더러의 촬영 단계</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/web/dataset.js" target="_blank" rel="noopener"><code>web/dataset.js</code></a> · <a href="https://github.com/christian289-playground/dotnetwasm-vision/tree/master/web/data" target="_blank" rel="noopener"><code>web/data/</code></a></dt><dd>PNG·ZIP 작성과 독립적인 결과 검사</dd></div>
         <div><dt><a href="https://github.com/christian289-playground/dotnetwasm-vision/blob/master/scripts/smoke.mjs" target="_blank" rel="noopener"><code>scripts/smoke.mjs</code></a></dt><dd>브라우저 자동 검사</dd></div>
       </dl>
