@@ -48,10 +48,10 @@ export function createSwitch(renderer) {
     redraw();
   }
 
-  function fail(error) {
+  function fail(error, reason = error.message ?? error) {
     console.warn('Silk.NET 렌더러를 멈추고 Three.js로 돌아갑니다.', error);
     show(false);
-    report(`Three.js로 돌아왔습니다. ${error.message ?? error}`);
+    report(`Three.js로 돌아왔습니다. ${reason}`);
   }
 
   const view = {
@@ -99,7 +99,7 @@ export function createSwitch(renderer) {
         if (wanted === 'silk' && !active) show(true);
       } catch (error) {
         loading = null;
-        fail(error);
+        fail(error, 'Silk.NET을 불러오지 못했습니다.');
         canvas.remove();
       }
     },
